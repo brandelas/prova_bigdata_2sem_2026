@@ -81,7 +81,7 @@ job e só depois enviar o volume completo e rodar de novo.
 
 ### 1.6 Athena
 
-1. Console do Athena → **Settings**: local de resultados
+1. Console do Athena → **Configurações de consultas → Gerenciar**: local de resultados
    `s3://<bucket>/athena-resultados/` (valor do `terraform output athena_resultados`).
 2. Banco `mercadofacil_lake`: rodar `aws-lab/scripts/athena/01_tabelas_comparacao.sql`
    (trocando `<BUCKET>`).
@@ -107,7 +107,8 @@ catálogo, o job e o crawler.
 | Credenciais temporárias, que expiram a cada sessão | Lidas de `~/.aws/credentials`; nada no código nem no Git (`.gitignore` cobre `tfvars` e estado) |
 | Sessão de cerca de 4 horas | Job validado localmente antes; primeira execução na AWS com volume pequeno; `destroy` ao fim de cada sessão |
 
-*(Acrescentar aqui qualquer bloqueio encontrado durante a execução.)*
+| O Glue marca o job como `FAILED` em qualquer `SystemExit`, mesmo com código 0 (primeira execução: `SystemExit: 0`) | O script só chama `sys.exit` quando há erro |
+| O grupo de trabalho `primary` do Athena vem sem local de resultados | Configurado no console (Configurações de consultas → Gerenciar) com `s3://<bucket>/athena-resultados/` |
 
 ## 2. Custo e dimensionamento
 
@@ -118,12 +119,26 @@ O dataset em escala tem cerca de 5 milhões de eventos e cabe na memória de um
 único executor; mais workers aumentariam o custo por DPU-hora sem reduzir muito
 o tempo, que nessa escala é dominado pela partida do job.
 
-| Medição (Learner Lab) | Valor |
-|---|---|
-| Tamanho de `events.jsonl` + `products.json` em escala | *(preencher: `aws s3 ls --summarize`)* |
-| Tempo de execução do job (`ExecutionTime`) | *(preencher)* |
-| DPU-hora consumidas (2 DPU × tempo) | *(preencher)* |
-| Throughput medido (GB processados por DPU-hora) | *(preencher)* |
+Medições no Learner Lab em 07/12/2026 (evidências 3 e 4):
+
+| Medição | Volume pequeno (20 mil eventos) | Escala (5 milhões de eventos) |
+|---|---:|---:|
+| Tamanho na raw (`events.jsonl` + `products.json`) | ~2,6 MiB | 657,3 MiB (623,7 + 33,6) |
+| Tempo de execução do job (`ExecutionTime`) | 96 s | 179 s |
+| DPU-hora consumidas (2 DPU × tempo) | 0,053 | 0,099 |
+| Registros na silver / em quarentena | 20.000 / 0 | 5.000.000 eventos e 250.000 produtos / 0 |
+
+**Throughput medido:**
+
+- **Total:** 0,642 GiB ÷ 0,099 DPU-hora = **6,5 GiB por DPU-hora**. Inclui a
+  partida do Glue e serve como estimativa conservadora.
+- **Marginal:** a rodada pequena (quase sem dados) levou 96 s, que é
+  basicamente o custo fixo de partida. Os 657 MiB acrescentaram 83 s:
+  0,642 GiB ÷ (2 × 83 s) = **13,9 GiB por DPU-hora**. Em volumes grandes, a
+  partida pesa cada vez menos, então o custo real tende a esse valor.
+
+Com 2 workers, o job em escala levou menos de 3 minutos, dos quais cerca de
+metade foi partida: o dimensionamento mínimo foi suficiente para este volume.
 
 ### 2.2 Preços unitários (us-east-1, sob demanda)
 
@@ -165,18 +180,26 @@ Consultados em **07/12/2026**.
 | S3 raw | 4.096 GB × 0,023 | 94,21 |
 | S3 silver | 2.048 GB × 25% = 512 GB × 0,023 | 11,78 |
 | S3 requisições | ~4.000 arquivos gravados/dia (2 TB ÷ 512 MB) × 30 = 120 mil PUT × 0,005/1.000; leituras de mesma ordem | ~0,65 |
-| **Glue Job** | 2.048 GB/dia ÷ *throughput medido* (GB/DPU-hora) × 30 × 0,44 | *(preencher)* |
+| **Glue Job** (conservador) | 2.048 GiB/dia ÷ 6,5 GiB/DPU-h = 317 DPU-h/dia × 0,44 × 30 | **4.188,14** |
+| **Glue Job** (marginal) | 2.048 GiB/dia ÷ 13,9 GiB/DPU-h = 147 DPU-h/dia × 0,44 × 30 | **1.941,98** |
 | Glue Crawler | 2 DPU × 0,1 h × 30 × 0,44 | 2,64 |
 | Data Catalog | menos de 1 milhão de objetos e de requisições | 0,00 |
 | Athena sobre a gold | 600 consultas × 10 MB (mínimo) = 6 GB ≈ 0,006 TB × 5 | 0,03 |
 | Athena exploratório na silver | 512 GB × 50% (eventos) × 10% (partição `purchase`) ≈ 25,6 GB; lendo 1 de 6 colunas ≈ 4,3 GB/consulta × 150 ≈ 0,625 TB × 5 | ~3,13 |
-| **Total** | | *(preencher após a medição do Glue Job)* |
+| **Total sem o Glue Job** | 94,21 + 11,78 + 0,65 + 2,64 + 0,03 + 3,13 | 112,44 |
+| **Total (Glue conservador)** | | **≈ 4.300,58** |
+| **Total (Glue marginal)** | | **≈ 2.054,42** |
+
+A extrapolação supõe que o tempo do Glue cresce de forma linear com o volume.
+Na prática, a deduplicação por `event_id` exige um shuffle de todo o conjunto,
+que tende a crescer um pouco mais que linearmente; por outro lado, para 2 TB
+seriam usados muitos workers em paralelo (algo como 150 a 320 DPU para
+terminar em cerca de 1 hora), o que não muda o custo em DPU-hora, só o tempo.
 
 ### 2.5 O que domina o custo e como reduzir
 
-*(Revisar com o custo medido do Glue Job.)*
-
-- **Glue Job:** reprocessar 2 TB por dia é o maior item variável. Processar
+- **Glue Job:** é o item que **domina o custo**, de 94% a 97% do total.
+  Reprocessar 2 TB por dia é o que o encarece. Processar
   só as partições novas (incremental, por data de chegada) reduziria o volume
   diário a uma fração; o modo Flex do Glue também barateia jobs sem prazo
   rígido.
@@ -207,12 +230,21 @@ FROM <tabela>
 WHERE event_type = 'purchase';
 ```
 
-| Organização | Dados escaneados | Tempo de execução | Resultado |
-|---|---|---|---|
-| raw (JSON) | *(preencher)* | *(preencher)* | *(preencher)* |
-| silver (Parquet particionado) | *(preencher)* | *(preencher)* | *(preencher)* |
+Medido no Athena em 07/12/2026, com os 5 milhões de eventos (prints
+`athena_comparacao_raw.png` e `athena_comparacao_silver.png`):
 
-**Por que a diferença ocorre** *(conferir com os números medidos)*:
+| Organização | Dados escaneados | Tempo de execução | Compras | Receita |
+|---|---:|---:|---:|---:|
+| raw (JSON) | **623,67 MB** | 1,511 s | 500.338 | 127.579.287,65 |
+| silver (Parquet particionado) | **2,29 MB** | 0,720 s | 500.338 | 127.579.287,65 |
+
+A silver leu **272 vezes menos dados** e levou **menos da metade do tempo**,
+com o mesmo resultado. Como o Athena cobra por volume escaneado, a consulta na
+raw custa cerca de US$ 0,003 (623,67 MB × US$ 5/TB), e na silver cai para o
+mínimo cobrado de 10 MB. A receita bate com a soma das 5 categorias da tabela
+gold, e as compras com a soma do funil.
+
+**Por que a diferença ocorre:**
 
 1. **Formato colunar.** No JSON, cada linha guarda todos os campos juntos, então
    o Athena precisa ler o arquivo inteiro mesmo usando só `price` e
@@ -225,8 +257,10 @@ WHERE event_type = 'purchase';
    JSON os mesmos valores e os nomes dos campos se repetem como texto em toda
    linha.
 
-Os resultados (`compras` e `receita`) devem ser iguais nas duas tabelas,
-porque a silver não rejeitou nenhum evento.
+Os resultados são iguais nas duas tabelas porque a silver não rejeitou nenhum
+evento. A diferença de tempo é menor que a de volume (2 vezes contra 272)
+porque, com poucos MB, o tempo do Athena é dominado pelo planejamento da
+consulta e pela partida dos workers, e não pela leitura.
 
 ## 4. IAM de menor privilégio
 
