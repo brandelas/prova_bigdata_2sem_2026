@@ -43,23 +43,43 @@ python scripts/avaliar_analise.py --dados data/amostra aws-lab/data/pequeno
 
 ### Em escala (5 milhões de eventos, AWS Glue)
 
-*(Preencher após a execução no Learner Lab, com os valores do relatório do job
-e da consulta no Athena.)*
+Executado no AWS Academy Learner Lab em 07/12/2026 (evidências em
+`aws-lab/evidencias/`).
 
 | Indicador | Valor |
 |---|---|
-| Eventos lidos / na silver / em quarentena | |
-| Receita por categoria (gold, consultada no Athena) | |
-| Tempo de execução do Glue Job | |
+| Dados na raw | 657,3 MiB (`events.jsonl` 623,7 MiB + `products.json` 33,6 MiB) |
+| Eventos lidos / na silver / em quarentena | 5.000.000 / 5.000.000 / 0 |
+| Produtos lidos / na silver / em quarentena | 250.000 / 250.000 / 0 |
+| Tempo do Glue Job (2 workers G.1X) | 179 s |
+| Funil (todas as categorias) | 3.002.011 `view` → 1.497.651 `add_to_cart` → 500.338 `purchase` |
+
+Receita por categoria (tabela gold `receita_por_categoria`, consultada no
+Athena) e funil (gold `funil_por_categoria`):
+
+| Categoria | Receita | Views | Carrinhos | Compras | View → compra |
+|---|---:|---:|---:|---:|---:|
+| casa | 25.766.547,13 | 602.670 | 300.855 | 100.951 | 16,75% |
+| eletronicos | 25.745.953,17 | 602.853 | 300.839 | 100.496 | 16,67% |
+| moda | 25.674.345,26 | 603.468 | 301.024 | 100.446 | 16,64% |
+| livros | 25.315.759,77 | 598.291 | 298.446 | 99.347 | 16,61% |
+| esporte | 25.076.682,32 | 594.729 | 296.487 | 99.098 | 16,66% |
+| **Total** | **127.579.287,65** | | | **500.338** | |
 
 ### O que muda entre os volumes
 
 Na amostra, `livros` concentra quase metade da receita, mas isso vem de apenas
 6 compras. Com 20.000 eventos as cinco categorias ficam próximas (de 91 mil a
 107 mil) e a ordem muda: `moda` passa a liderar e `livros` cai para o
-segundo lugar. A conclusão é que **a amostra serve para validar a lógica, mas
-não para tirar conclusões de negócio**: qualquer ranking com poucas compras é
-dominado pelo acaso.
+segundo lugar. Em escala, a diferença entre a maior e a menor receita é de só 2,7% (casa
+25,77 milhões; esporte 25,08 milhões), e `livros`, líder na amostra, fica em
+4º lugar. As taxas de conversão convergem para cerca de 16,7% em todas as
+categorias. É exatamente o que os pesos do gerador produzem: ele sorteia
+`view`, `add_to_cart` e `purchase` com pesos 6, 3 e 1, então compras ÷
+visualizações tende a 1/6 = 16,67%, sem relação com a categoria. A conclusão é que **a amostra serve para
+validar a lógica, mas não para tirar conclusões de negócio**: qualquer ranking
+com poucas compras é dominado pelo acaso, e mesmo em escala as diferenças
+entre categorias refletem só o sorteio do gerador.
 
 ## 2. Avaliação crítica do modelo
 
