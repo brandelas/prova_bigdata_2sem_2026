@@ -1,0 +1,4 @@
+# Copie para terraform.tfvars (que NAO vai para o Git) e preencha.
+# O numero da conta aparece em AWS Details ou em: aws sts get-caller-identity
+lab_role_arn = "arn:aws:iam::123456789012:role/LabRole"
+nome_bucket  = "mercadofacil-datalake-<seu-ra>"
