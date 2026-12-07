@@ -155,6 +155,7 @@ def executar(entrada: Path, saida: Path) -> None:
                 "dashboard_dataset.csv",
             ):
                 shutil.copy2(temporario / nome, saida.parent / nome)
+
             resumo = {
                 "event_counts": event_counts,
                 "products_por_categoria": products_por_categoria,
@@ -169,12 +170,14 @@ def executar(entrada: Path, saida: Path) -> None:
                 "sentiment_counts": sentiment_counts,
             }
 
-            saida.parent.mkdir(parents=True, exist_ok=True)
+            # sort_keys=True: as regras gerais exigem JSON com chaves
+            # ordenadas (em todos os níveis), como já é feito na API.
             saida.write_text(
                 json.dumps(
                     resumo,
                     ensure_ascii=False,
                     indent=2,
+                    sort_keys=True,
                 ) + "\n",
                 encoding="utf-8",
             )
