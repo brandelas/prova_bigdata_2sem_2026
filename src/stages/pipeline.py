@@ -27,6 +27,7 @@ def executar(entrada: Path, saida: Path) -> None:
         SparkSession.builder
         .appName("MercadoFacil-Pipeline")
         .master("local[*]")
+        .config("spark.ui.showConsoleProgress", "false")
         .getOrCreate()
     )
 
@@ -86,6 +87,7 @@ def executar(entrada: Path, saida: Path) -> None:
             executar_dw(
                 temporario / "revenue_by_category.csv",
                 temporario / "top_categories.csv",
+                spark,
             )
 
             # 9. Preparação dos dados para visualização.
