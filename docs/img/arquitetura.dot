@@ -1,0 +1,114 @@
+// Desenho de arquitetura - MercadoFacil
+// Fonte editavel (Graphviz). Para regerar o PNG:
+//   dot -Tpng -Gdpi=150 docs/img/arquitetura.dot -o docs/img/arquitetura.png
+// Sem Graphviz instalado: cole este conteudo em https://dreampuf.github.io/GraphvizOnline
+digraph arquitetura {
+  rankdir=LR;
+  compound=true;
+  nodesep=0.25;
+  ranksep=0.6;
+  fontname="DejaVu Sans";
+  label="MercadoFacil - arquitetura da plataforma de dados\nfluxo da origem ao consumo; a cor do quadro indica onde cada componente roda";
+  labelloc=t;
+  fontsize=20;
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=11, fillcolor=white, color="#555555"];
+  edge [fontname="DejaVu Sans", fontsize=9, color="#444444"];
+
+  // ================= 1. ORIGEM =================
+  subgraph cluster_origem {
+    label="1. ORIGEM (local)";
+    style="rounded,filled"; fillcolor="#F2F2F2"; color="#999999";
+    gerador [label="gerar_dados.py\n(determinístico, seed 42)", shape=component];
+    amostra [label="data/amostra/\nevents.jsonl · events.parquet\nproducts.json · products.parquet\nreviews.jsonl · titles.txt\nfeatures.parquet", shape=folder];
+    escala  [label="aws-lab/data/escala/\n~5 milhões de eventos\n(fora do Git e da imagem)", shape=folder];
+    gerador -> amostra [label="--modo amostra"];
+    gerador -> escala  [label="--modo escala"];
+  }
+
+  // ================= 3. NUVEM =================
+  subgraph cluster_aws {
+    label="3. PROCESSAMENTO EM ESCALA - AWS Academy Learner Lab (us-east-1)\nrecursos criados e destruídos por Terraform (provider aws 5.31.0); tudo executa com a LabRole";
+    style="rounded,filled"; fillcolor="#FFF1E0"; color="#D9822B";
+
+    raw [label="S3 raw/\narquivos originais,\nsem alteração", shape=cylinder];
+
+    subgraph cluster_glue {
+      label="Glue Job (glueetl, Glue 4.0, PySpark)";
+      style="rounded,filled"; fillcolor="#FFD9A8"; color="#D9822B";
+      g_silver [label="etapa silver\ntipos · nulos · duplicatas por event_id\nevent_type fora do domínio · preço inválido"];
+      g_gold   [label="etapa gold\nagregações de negócio"];
+    }
+
+    silver  [label="S3 silver/\nParquet tipado e validado", shape=cylinder];
+    quar    [label="S3 quarentena/\nregistros rejeitados + motivo", shape=cylinder, fillcolor="#FCE4E4", color="#B03A2E"];
+    gold    [label="S3 gold/\nreceita por categoria\n+ 2ª tabela de negócio", shape=cylinder];
+    crawler [label="Glue Crawler"];
+    catalog [label="Glue Data Catalog\n(banco)", shape=cylinder];
+    athena  [label="Amazon Athena\nSQL sobre a gold", fillcolor="#FFD199"];
+
+    raw -> g_silver;
+    g_silver -> silver [label="válidos"];
+    g_silver -> quar   [label="rejeitados", color="#B03A2E", fontcolor="#B03A2E"];
+    silver -> g_gold;
+    g_gold -> gold;
+    gold -> crawler -> catalog -> athena;
+  }
+
+  // ================= 2. LOCAL =================
+  subgraph cluster_local {
+    label="2. PROCESSAMENTO LOCAL - container Docker (python:3.10-slim + JDK 17 + PySpark 3.5.1 em local[*]; sem rede e sem AWS)";
+    style="rounded,filled"; fillcolor="#E8F1FB"; color="#2F6DB5";
+
+    runsh    [label="./run.sh <estágio>\n--input --output\n(src/main.py)", shape=cds, fillcolor="#D2E4F7"];
+    pipeline [label="estágio pipeline\norquestra os estágios\n1 SparkSession compartilhada", fillcolor="#D2E4F7"];
+    joblocal [label="job silver/gold\nrodando localmente\n(volume pequeno, disco)", style="rounded,filled,dashed"];
+
+    subgraph cluster_temas {
+      label="estágios por tema da disciplina";
+      style="rounded,dashed"; color="#2F6DB5"; fillcolor="#F4F8FD";
+      wordcount [label="wordcount · map → shuffle → reduce"];
+      stream    [label="stream · Structured Streaming (availableNow)"];
+      nosql     [label="nosql · documentos em memória + Counter"];
+      rdd       [label="rdd · RDD (API de baixo nível)"];
+      sql       [label="sql · Spark SQL (join + group by)"];
+      ml        [label="ml · scikit-learn DecisionTree"];
+      nlp       [label="nlp · léxico de sentimento"];
+    }
+
+    subgraph cluster_analitica {
+      label="camada analítica";
+      style="rounded,dashed"; color="#2F6DB5"; fillcolor="#F4F8FD";
+      dw  [label="dw\ntop 5 categorias (rank)"];
+      viz [label="viz\npct_share"];
+    }
+
+    saidas [label="saídas servidas\nrevenue_by_category.csv\ntop_categories.csv\ndashboard_dataset.csv\npipeline_summary.json", shape=folder];
+    api    [label="API HTTP (estágio api)\nThreadingHTTPServer\n0.0.0.0:8000 · somente leitura", shape=box3d, fillcolor="#D2E4F7"];
+
+    runsh -> {wordcount stream nosql rdd sql ml nlp} [color="#9BB7D8", arrowsize=0.6];
+    pipeline -> rdd [lhead=cluster_temas, style=dashed, label="executa todos"];
+    sql -> dw  [label="revenue_by_category.csv"];
+    dw  -> viz [label="top_categories.csv"];
+    viz -> saidas [label="dashboard_dataset.csv"];
+    pipeline -> saidas [label="pipeline_summary.json\n+ cópias dos CSVs", style=dashed];
+    saidas -> api [label="lidas na\ninicialização"];
+  }
+
+  // ================= 4. CONSUMO =================
+  subgraph cluster_consumo {
+    label="4. CONSUMO";
+    style="rounded,filled"; fillcolor="#E9F5EA"; color="#3A8D47";
+    cliente  [label="clientes HTTP\n(curl, dashboards)", shape=oval];
+    docs     [label="gráficos e relatórios\n(visualizacao.md, analise.md)", shape=note];
+    analista [label="analista de negócio\n(consultas SQL)", shape=oval];
+  }
+
+  // ================= fluxos entre camadas =================
+  amostra -> runsh    [label="arquivos de entrada"];
+  amostra -> pipeline [label="diretório bruto"];
+  escala  -> joblocal [label="subconjunto (--volume)", style=dashed];
+  escala  -> raw      [label="upload (aws s3)", color="#D9822B", penwidth=1.8];
+  api     -> cliente  [label="JSON UTF-8, chaves ordenadas"];
+  saidas  -> docs     [style=dashed];
+  athena  -> analista;
+}
