@@ -1,5 +1,4 @@
-﻿
-import argparse
+﻿import argparse
 import sys
 from pathlib import Path
 
@@ -13,7 +12,6 @@ from stages.nlp import executar as executar_nlp
 from stages.dw import executar as executar_dw
 from stages.viz import executar as executar_viz
 from stages.pipeline import executar as executar_pipeline
-from stages.api import executar as executar_api
 from stages.api import executar as executar_api
 
 
@@ -62,13 +60,13 @@ def main() -> int:
 
     if args.stage == "api":
         if args.output is not None:
-            print("Erro: o estÃ¡gio api nÃ£o aceita --output.", file=sys.stderr)
+            print("Erro: o estágio api não aceita --output.", file=sys.stderr)
             return 1
         if not input_path.is_dir():
-            print("Erro: a entrada da API deve ser um diretÃ³rio.", file=sys.stderr)
+            print("Erro: a entrada da API deve ser um diretório.", file=sys.stderr)
             return 1
         if not 1 <= args.port <= 65535:
-            print("Erro: porta invÃ¡lida.", file=sys.stderr)
+            print("Erro: porta inválida.", file=sys.stderr)
             return 1
     elif args.output is None:
         print("Erro: informe --output.", file=sys.stderr)
@@ -81,9 +79,10 @@ def main() -> int:
         except Exception as erro:
             print(f"Erro ao executar api: {erro}", file=sys.stderr)
             return 1
+
     if args.stage not in STAGE_HANDLERS:
         print(
-            f"Erro: estÃ¡gio '{args.stage}' ainda nÃ£o implementado.",
+            f"Erro: estágio '{args.stage}' ainda não implementado.",
             file=sys.stderr,
         )
         return 1
@@ -98,13 +97,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
-
-
-
-
-
-
-
-
-
-
