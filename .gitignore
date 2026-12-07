@@ -30,3 +30,11 @@ credentials
 *.key
 
 .DS_Store
+
+# Arquivos locais de desenvolvimento
+output/
+help-gerador.txt
+.vscode/
+__pycache__/
+*.pyc
+.pytest_cache/

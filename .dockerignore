@@ -1,0 +1,6 @@
+.git
+output/
+aws-lab/data/
+.vscode/
+__pycache__/
+.pytest_cache/
