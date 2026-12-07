@@ -167,15 +167,16 @@ Este documento registra as decisões de implementação do projeto MercadoFacil,
 - **Problema:** dimensionar o Glue Job para processar cerca de 5 milhões de eventos (centenas de MB em JSON) dentro da sessão de cerca de 4 horas do Learner Lab, com custo baixo.
 - **Escolha:** `G.1X` (4 vCPU e 16 GB de memória por worker, 1 DPU) com 2 workers, o mínimo do Glue 4.0. Os dois valores são variáveis do Terraform.
 - **Alternativas consideradas:** `G.2X` (8 vCPU, 32 GB) ou mais workers `G.1X`.
-- **Por que a escolha:** o volume é menor que 1 GB, então cabe na memória de um executor `G.1X`; mais workers ou workers maiores multiplicam o custo por DPU-hora sem reduzir muito o tempo, que nessa escala é dominado pela partida do job. A medição real do tempo vai para `aws-lab/nuvem.md`.
+- **Por que a escolha:** o volume é menor que 1 GB, então cabe na memória de um executor `G.1X`; mais workers ou workers maiores multiplicam o custo por DPU-hora sem reduzir muito o tempo, que nessa escala é dominado pela partida do job. A medição confirmou: com os 5 milhões de eventos (657 MiB), o job levou 179 s, dos quais cerca de 96 s são a partida fixa do Glue (medida numa rodada com 20 mil eventos).
 - **Limitações e riscos:** com volumes muito maiores (1 TB por base, na estimativa de custo), 2 workers não bastam, e o shuffle da deduplicação pode estourar a memória.
 - **O que mudaria em outro cenário:** para 1 TB, escalaria o número de workers a partir do tempo medido e avaliaria o auto scaling do Glue.
 
 ### Organização física comparada no Athena
 
 - **Problema:** mostrar, com números do Athena, como a organização física dos dados afeta o volume escaneado e o tempo de consulta.
-- **Escolha (planejada):** comparar a mesma tabela de eventos em duas organizações: o `events.jsonl` da raw (JSON em linhas, sem partição) e a silver (Parquet com compressão Snappy, particionada por `event_type`), executando a mesma consulta de receita das compras.
+- **Escolha:** comparar a mesma tabela de eventos em duas organizações: o `events.jsonl` da raw (JSON em linhas, sem partição) e a silver (Parquet com compressão Snappy, particionada por `event_type`), executando a mesma consulta de receita das compras.
 - **Alternativas consideradas:** comparar Parquet com e sem partição, ou particionar por data.
 - **Por que a escolha:** a diferença entre as duas organizações mostra os dois efeitos ao mesmo tempo: o formato colunar lê só as colunas usadas, e a partição por `event_type` faz o Athena ler só a pasta `event_type=purchase` (cerca de 10% dos eventos). Particionar por data não ajudaria nessa consulta, que não filtra por data.
-- **Limitações e riscos:** os resultados (volume escaneado e tempo) só existem depois da execução no Learner Lab e serão registrados em `aws-lab/nuvem.md`.
+- **Resultado medido:** a mesma consulta (compras e receita) escaneou 623,67 MB na raw e 2,29 MB na silver, 272 vezes menos, em 1,511 s contra 0,720 s, com resultado idêntico (500.338 compras). Detalhes em `aws-lab/nuvem.md`.
+- **Limitações e riscos:** a comparação mistura dois efeitos (formato colunar e partição); para isolar cada um, seria preciso uma terceira tabela, em Parquet sem partição. Com poucos MB, o tempo do Athena é dominado pelo planejamento da consulta, então a diferença de tempo é bem menor que a de volume.
 - **O que mudaria em outro cenário:** para consultas por período, acrescentaria uma partição por mês.
