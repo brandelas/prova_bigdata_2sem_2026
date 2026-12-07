@@ -364,4 +364,7 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # O Glue marca o job como FAILED em qualquer SystemExit, mesmo com codigo 0.
+    codigo = main()
+    if codigo:
+        sys.exit(codigo)
