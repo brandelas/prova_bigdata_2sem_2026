@@ -153,16 +153,40 @@ fechamento, a entrega está planejada para as 20h desse dia.
 | 2. Ambiente | `Dockerfile`, `run.sh`, `.gitignore`, `.dockerignore`, `.gitattributes`, `pytest.ini` | 06/12 a 07/12 | Concluída |
 | 3. Estágios por tema | wordcount, stream, nosql, rdd, sql, ml, nlp | 07/12 | Concluída |
 | 4. Estágios analíticos e integração | dw, viz, pipeline, api + testes (nosql e API) | 07/12 | Concluída |
-| 5. Nuvem sem AWS | job silver/gold rodando localmente, `REGRAS_SILVER.md`, Terraform (`fmt` e `validate`) | 07/12 | Em andamento |
-| 6. Documentação técnica | `fundamentos.md`, `DECISOES.md` e `api.md` (feitos em 07/12); `modelo-dimensional.md` + `.sql` e `visualizacao.md` + gráficos | 07/12 a 08/12 | Em andamento |
-| 7. Nuvem com AWS (uma sessão de ~4 h no Learner Lab) | `plan`/`apply`, upload, Glue Job até `SUCCEEDED`, crawler, Athena, `destroy`, 6 evidências, `nuvem.md` | 08/12 | Pendente |
-| 8. Análise e fechamento | `analise.md`, `USO_DE_IA.md` + `docs/ia/`, revisão deste planejamento (seção 8), PR de entrega | 09/12, até 20h | Pendente |
+| 5. Nuvem sem AWS | job silver/gold rodando localmente, `REGRAS_SILVER.md`, Terraform (`fmt` e `validate`) | 07/12 | Concluída |
+| 6. Documentação técnica | `fundamentos.md`, `DECISOES.md`, `api.md`, `modelo-dimensional.md` + `.sql` e `visualizacao.md` + gráficos | 07/12 | Concluída |
+| 7. Nuvem com AWS (uma sessão de ~4 h no Learner Lab) | `plan`/`apply`, upload, Glue Job até `SUCCEEDED`, crawler, Athena, `destroy`, 6 evidências, `nuvem.md` | 07/12 (11h42 às 13h08; antecipada de 08/12) | Concluída |
+| 8. Análise e fechamento | `analise.md`, `USO_DE_IA.md` + `docs/ia/`, revisão deste planejamento (seção 8), PR de entrega | 07/12 a 09/12, até 20h | Em andamento |
 
 ## 8. Revisão ao fim do projeto: o que mudou
 
-*(Preencher ao final: comparar o desenho e o plano acima com o que foi de fato
-entregue e explicar o motivo de cada mudança.)*
+> Rascunho com as mudanças registradas no histórico e nos documentos.
+> **[PREENCHER/REVISAR:** confira cada linha e acrescente o que mais mudou.**]**
+
+### Em relação ao processo
+
+Este planejamento foi escrito **depois** da implementação dos estágios, e não
+antes, como o enunciado pede. O arquivo foi criado vazio em 06/12 e preenchido
+em 07/12, quando o código já existia. O histórico do Git mostra isso, e o
+motivo está registrado em `docs/USO_DE_IA.md`. A sessão na AWS, prevista para
+08/12, foi antecipada para 07/12.
+
+### Em relação à arquitetura e às ferramentas
 
 | O que foi planejado | O que foi feito | Por quê |
 |---|---|---|
-| | | |
+| Bucket S3 criado pelo Terraform, com uma alternativa ao `aws_s3_bucket` | Stack do CloudFormation (`AWS::S3::Bucket`) gerenciada pelo Terraform, mais um recurso que esvazia o bucket no `destroy` | A SCP do Learner Lab bloqueia `aws_s3_bucket`, e o CloudFormation não apaga bucket com objetos |
+| Arquivos da raw lado a lado em `raw/` | Cada base na sua pasta: `raw/events/` e `raw/products/`; o job ganhou os parâmetros `--events` e `--products` | O Athena cria uma tabela por pasta; com os dois arquivos juntos, não seria possível consultar só os eventos para a comparação de organização física |
+| Um banco no catálogo, para a gold | Dois bancos: `mercadofacil_gold` (crawler) e `mercadofacil_lake` (tabelas `raw_events` e `silver_events` criadas no Athena) | Separar as tabelas do crawler das tabelas da comparação, para o crawler não interferir nelas |
+| Segunda tabela gold a definir | `funil_por_categoria` | Responde a uma pergunta diferente da receita (onde se perde o cliente) e usa todos os tipos de evento |
+| Estágio `dw` | Primeira versão ordenava em Python; a versão final usa `ROW_NUMBER()` em Spark SQL | A versão em Python não demonstrava uma técnica de Data Warehouse |
+| API com os métodos do contrato | Acrescentados `do_HEAD` e `do_OPTIONS` | Os testes mostraram que, sem eles, o servidor respondia 501 em HTML em vez de 405 em JSON |
+| Silver gravada direto, particionada por `event_type` | `repartition("event_type")` antes de gravar | A primeira execução local gerava centenas de arquivos pequenos, ruins para o Athena |
+| Job terminando com `sys.exit(main())` | `sys.exit` só em caso de erro | O Glue marcou a primeira execução como `FAILED` por causa de `SystemExit: 0` |
+
+### Em relação ao desenho
+
+O desenho foi revisado ao fim do projeto: a raw passou a mostrar as pastas
+separadas, a gold mostra as duas tabelas escolhidas e foi acrescentado o banco
+`mercadofacil_lake`, usado pelo Athena na comparação entre o JSON da raw e o
+Parquet da silver.

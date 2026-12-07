@@ -30,7 +30,7 @@ digraph arquitetura {
     label="3. PROCESSAMENTO EM ESCALA - AWS Academy Learner Lab (us-east-1)\nrecursos criados e destruídos por Terraform (provider aws 5.31.0); tudo executa com a LabRole";
     style="rounded,filled"; fillcolor="#FFF1E0"; color="#D9822B";
 
-    raw [label="S3 raw/\narquivos originais,\nsem alteração", shape=cylinder];
+    raw [label="S3 raw/events/ e raw/products/\narquivos originais,\nsem alteração", shape=cylinder];
 
     subgraph cluster_glue {
       label="Glue Job (glueetl, Glue 4.0, PySpark)";
@@ -41,9 +41,10 @@ digraph arquitetura {
 
     silver  [label="S3 silver/\nParquet tipado e validado", shape=cylinder];
     quar    [label="S3 quarentena/\nregistros rejeitados + motivo", shape=cylinder, fillcolor="#FCE4E4", color="#B03A2E"];
-    gold    [label="S3 gold/\nreceita por categoria\n+ 2ª tabela de negócio", shape=cylinder];
+    gold    [label="S3 gold/\nreceita_por_categoria\nfunil_por_categoria", shape=cylinder];
     crawler [label="Glue Crawler"];
-    catalog [label="Glue Data Catalog\n(banco)", shape=cylinder];
+    catalog [label="Glue Data Catalog\nmercadofacil_gold", shape=cylinder];
+    lake    [label="Glue Data Catalog\nmercadofacil_lake\n(raw_events, silver_events\ncriadas no Athena)", shape=cylinder, style="rounded,filled,dashed"];
     athena  [label="Amazon Athena\nSQL sobre a gold", fillcolor="#FFD199"];
 
     raw -> g_silver;
@@ -52,6 +53,9 @@ digraph arquitetura {
     silver -> g_gold;
     g_gold -> gold;
     gold -> crawler -> catalog -> athena;
+    raw -> lake [style=dashed];
+    silver -> lake [style=dashed];
+    lake -> athena [style=dashed, label="comparação de\norganização física"];
   }
 
   // ================= 2. LOCAL =================
