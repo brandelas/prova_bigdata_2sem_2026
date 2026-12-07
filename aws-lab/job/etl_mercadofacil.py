@@ -10,7 +10,8 @@ Uso:
     python etl_mercadofacil.py --raw <dir_ou_s3_raw> --destino <dir_ou_s3_base>
 
 ``--raw`` precisa conter ``events.jsonl`` e ``products.json`` (os arquivos do
-gerador, sem alteração). Em ``--destino`` são criadas as pastas:
+gerador, sem alteração), ou os caminhos podem ser dados por ``--events`` e
+``--products``. Em ``--destino`` são criadas as pastas:
 
     silver/events/                 Parquet, particionado por event_type
     silver/products/               Parquet
@@ -68,27 +69,30 @@ def _juntar(base: str, nome: str) -> str:
     return base.rstrip("/") + "/" + nome
 
 
-def ler_events_raw(spark: SparkSession, raw: str) -> DataFrame:
-    """Lê events.jsonl (um JSON por linha) com todos os campos como texto."""
+def ler_events_raw(spark: SparkSession, caminho: str) -> DataFrame:
+    """Lê events.jsonl (um JSON por linha) com todos os campos como texto.
+
+    ``caminho`` pode ser o arquivo ou uma pasta só com arquivos de eventos.
+    """
     df = (
         spark.read.schema(SCHEMA_EVENTS_RAW)
         .option("mode", "PERMISSIVE")
         .option("columnNameOfCorruptRecord", CORRUPT)
-        .json(_juntar(raw, "events.jsonl"))
+        .json(caminho)
     )
     # O Spark não permite consultar só a coluna de registro corrompido direto
     # do arquivo; o persist materializa a leitura e evita reler o arquivo.
     return df.persist()
 
 
-def ler_products_raw(spark: SparkSession, raw: str) -> DataFrame:
+def ler_products_raw(spark: SparkSession, caminho: str) -> DataFrame:
     """Lê products.json (um array JSON) com todos os campos como texto."""
     df = (
         spark.read.schema(SCHEMA_PRODUCTS_RAW)
         .option("multiLine", "true")
         .option("mode", "PERMISSIVE")
         .option("columnNameOfCorruptRecord", CORRUPT)
-        .json(_juntar(raw, "products.json"))
+        .json(caminho)
     )
     return df.persist()
 
@@ -280,10 +284,22 @@ def _contar_motivos(df: DataFrame) -> dict:
     return {linha["motivo"]: linha["count"] for linha in df.groupBy("motivo").count().collect()}
 
 
-def executar(spark: SparkSession, raw: str, destino: str) -> dict:
-    """Roda raw -> silver/quarentena -> gold e devolve um relatório de contagens."""
-    products_raw = ler_products_raw(spark, raw)
-    events_raw = ler_events_raw(spark, raw)
+def executar(
+    spark: SparkSession,
+    raw: str,
+    destino: str,
+    events: str | None = None,
+    products: str | None = None,
+) -> dict:
+    """Roda raw -> silver/quarentena -> gold e devolve um relatório de contagens.
+
+    Por padrão lê ``<raw>/events.jsonl`` e ``<raw>/products.json``. Na AWS, cada
+    base fica na sua pasta (``raw/events/``, ``raw/products/``), para que o
+    Athena consiga criar uma tabela sobre cada uma; os caminhos vêm de
+    ``--events`` e ``--products``.
+    """
+    products_raw = ler_products_raw(spark, products or _juntar(raw, "products.json"))
+    events_raw = ler_events_raw(spark, events or _juntar(raw, "events.jsonl"))
 
     products_silver, products_quar = validar_products(products_raw)
     products_silver = products_silver.persist()
@@ -330,6 +346,8 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="ETL MercadoFacil (raw -> silver -> gold)")
     parser.add_argument("--raw", required=True, help="diretório/prefixo com os arquivos raw")
     parser.add_argument("--destino", required=True, help="diretório/prefixo base de saída")
+    parser.add_argument("--events", help="caminho dos eventos (padrão: <raw>/events.jsonl)")
+    parser.add_argument("--products", help="caminho dos produtos (padrão: <raw>/products.json)")
     # O Glue acrescenta argumentos próprios (--JOB_NAME, --job-bookmark-option...).
     args, _ = parser.parse_known_args(argv)
 
@@ -340,7 +358,7 @@ def main(argv=None) -> int:
     )
     spark.sparkContext.setLogLevel("WARN")
 
-    relatorio = executar(spark, args.raw, args.destino)
+    relatorio = executar(spark, args.raw, args.destino, args.events, args.products)
     print(json.dumps(relatorio, ensure_ascii=False, sort_keys=True, indent=2), flush=True)
     return 0
 

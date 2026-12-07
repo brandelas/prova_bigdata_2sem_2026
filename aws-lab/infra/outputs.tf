@@ -27,3 +27,8 @@ output "athena_resultados" {
   description = "Local sugerido para os resultados de consulta do Athena"
   value       = "s3://${local.bucket}/athena-resultados/"
 }
+
+output "banco_lake" {
+  description = "Banco das tabelas raw/silver criadas no Athena"
+  value       = aws_glue_catalog_database.lake.name
+}

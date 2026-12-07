@@ -74,6 +74,13 @@ resource "aws_glue_catalog_database" "mercadofacil" {
   description = "Tabelas gold da MercadoFacil, registradas pelo crawler"
 }
 
+# Banco para as tabelas criadas no Athena sobre raw e silver (comparação de
+# organização física). Fica separado do banco da gold, que é do crawler.
+resource "aws_glue_catalog_database" "lake" {
+  name        = "${var.prefixo}_lake"
+  description = "Tabelas de raw e silver criadas no Athena para comparacao"
+}
+
 resource "aws_glue_job" "etl" {
   name              = "${var.prefixo}-etl"
   role_arn          = var.lab_role_arn
@@ -90,6 +97,8 @@ resource "aws_glue_job" "etl" {
 
   default_arguments = {
     "--raw"                              = "s3://${local.bucket}/raw/"
+    "--events"                           = "s3://${local.bucket}/raw/events/"
+    "--products"                         = "s3://${local.bucket}/raw/products/"
     "--destino"                          = "s3://${local.bucket}/"
     "--TempDir"                          = "s3://${local.bucket}/tmp/"
     "--job-language"                     = "python"
