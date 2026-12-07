@@ -64,7 +64,10 @@ def criar_handler(dados: dict):
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(corpo)))
             self.end_headers()
-            self.wfile.write(corpo)
+
+            # Respostas a HEAD não podem ter corpo (RFC 9110).
+            if self.command != "HEAD":
+                self.wfile.write(corpo)
 
         def do_GET(self) -> None:
             caminho = urlsplit(self.path).path
@@ -116,6 +119,14 @@ def criar_handler(dados: dict):
             self.responder(405, {"erro": "Método não permitido."})
 
         def do_PATCH(self) -> None:
+            self.responder(405, {"erro": "Método não permitido."})
+
+        # Sem estes dois métodos, o BaseHTTPRequestHandler responde
+        # 501 com uma página HTML em vez de 405 em JSON.
+        def do_HEAD(self) -> None:
+            self.responder(405, {"erro": "Método não permitido."})
+
+        def do_OPTIONS(self) -> None:
             self.responder(405, {"erro": "Método não permitido."})
 
     return RequestHandler
