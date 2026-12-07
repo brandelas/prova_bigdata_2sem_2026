@@ -1,4 +1,4 @@
-﻿import csv
+import csv
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
